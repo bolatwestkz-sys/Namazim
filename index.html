@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Намаз трекері</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            font-family: sans-serif;
+            background-color: #0f172a; /* bg-slate-900 */
+            color: white;
+            user-select: none;
+            overflow: hidden; /* Убираем скролл */
+        }
+
+        .hidden-display { display: none !important; }
+
+        .container {
+            display: flex;
+            flex-direction: column;
+            min-height: 100vh;
+            min-height: -webkit-fill-available;
+            transition: background-color 0.5s;
+        }
+
+        .bg-last-rakat {
+            background-color: #064e3b; /* bg-emerald-900 */
+        }
+
+        /* Анимации */
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: .5; }
+        }
+        .animate-pulse { animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-in { animation: fadeIn 0.5s ease-out forwards; }
+        
+        /* Адаптивный размер цифры */
+        .rakat-number {
+            font-size: 30vh;
+            line-height: 1;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Главный экран (Выбор намаза) -->
+    <div id="selection-screen" class="container items-center justify-center p-4">
+        <h1 class="text-3xl font-bold mb-2 text-emerald-400">Намаз трекері</h1>
+        <p class="text-slate-400 mb-8 text-center max-w-sm text-sm">
+            Намазды таңдаңыз. Телефонды алдыңызға қойыңыз. Сіз сәждеге барғанда және денеңіз камераны көлеңкелегенде (экран қараңғыланғанда) қолданба сәждені санайды.
+        </p>
+        <div id="prayer-list" class="w-full max-w-md space-y-3 overflow-y-auto max-h-[60vh] pb-4">
+            <!-- Кнопки добавляются через JS -->
+        </div>
+    </div>
+
+    <!-- Экран трекера -->
+    <div id="tracker-screen" class="container hidden-display relative flex flex-col h-screen">
+        
+        <!-- Верхняя панель -->
+        <div class="flex-none p-4 pb-2 z-20 bg-slate-900/80 backdrop-blur-sm">
+            <div class="flex justify-between items-start mb-2">
+                <button id="btn-reset" class="text-slate-300 hover:text-white px-3 py-2 rounded-lg bg-white/10 text-sm font-medium">
+                    ✕ Аяқтау
+                </button>
+                <div class="text-right">
+                    <h2 id="current-prayer-name" class="text-xl font-bold opacity-90 leading-tight"></h2>
+                    <p id="current-part-info" class="text-emerald-300 font-medium text-sm"></p>
+                </div>
+            </div>
+            
+            <!-- Камера и Чувствительность -->
+            <div class="flex justify-between items-center bg-black/40 rounded-xl p-2 mt-2">
+                <div class="flex flex-col space-y-1">
+                    <div class="flex items-center space-x-2">
+                        <div id="camera-indicator-dot" class="w-2.5 h-2.5 rounded-full bg-gray-500"></div>
+                        <span id="camera-indicator-text" class="text-xs text-gray-300">Камера күтілуде</span>
+                    </div>
+                    <!-- Кнопки чувствительности -->
+                    <div class="flex space-x-1 mt-1">
+                        <button onclick="setSensitivity(20, this)" class="sens-btn text-[10px] px-2 py-1 rounded bg-slate-700 text-slate-300">Төмен</button>
+                        <button onclick="setSensitivity(30, this)" class="sens-btn text-[10px] px-2 py-1 rounded bg-emerald-600 text-white">Орташа</button>
+                        <button onclick="setSensitivity(45, this)" class="sens-btn text-[10px] px-2 py-1 rounded bg-slate-700 text-slate-300">Жоғары</button>
+                    </div>
+                </div>
+                <!-- Видео для теста -->
+                <div class="w-12 h-12 rounded-lg overflow-hidden border border-slate-600 bg-black flex-shrink-0">
+                    <video id="videoElement" autoplay playsinline muted class="w-full h-full object-cover opacity-70"></video>
+                </div>
+                <canvas id="canvasElement" class="hidden-display"></canvas>
+            </div>
+        </div>
+
+        <!-- Индикатор срабатывания -->
+        <div id="motion-indicator" class="absolute top-[140px] left-1/2 transform -translate-x-1/2 text-emerald-400 font-bold animate-pulse hidden-display bg-black/80 px-4 py-2 rounded-full text-sm z-30 whitespace-nowrap shadow-lg border border-emerald-500/30">
+            Сәжде саналды!
+        </div>
+
+        <!-- Центральная часть (Цифра) -->
+        <div id="tap-area" class="flex-grow flex flex-col items-center justify-center relative cursor-pointer z-10 w-full">
+            
+            <p class="text-lg font-medium text-slate-400 tracking-widest uppercase mb-1">
+                Ракағат
+            </p>
+            
+            <!-- Цифра -->
+            <h1 id="rakat-display" class="rakat-number font-bold tabular-nums drop-shadow-2xl text-white">
+                1
+            </h1>
+            
+            <!-- Статус -->
+            <div class="h-24 mt-2 flex items-center justify-center w-full px-4">
+                <div id="status-last-rakat" class="bg-black/40 backdrop-blur-md px-6 py-3 rounded-2xl animate-fade-in text-center w-full max-w-xs hidden-display border border-emerald-800/50">
+                    <p class="text-lg font-bold text-emerald-400 mb-1">Соңғы ракағат</p>
+                    <p class="text-xs text-slate-200">Отырыңыз, Әт-Тахият оқып, сәлем беріңіз.</p>
+                </div>
+                <p id="status-normal" class="text-slate-500 text-center text-xs px-4">
+                    Телефон камераның қараңғылануы бойынша санайды.<br/>
+                    <span class="opacity-60">(немесе экранды қолмен түртіңіз)</span>
+                </p>
+            </div>
+
+            <!-- Прогресс -->
+            <div id="progress-dots" class="absolute bottom-4 flex space-x-2 z-10"></div>
+        </div>
+
+        <!-- Нижняя панель -->
+        <div class="flex-none p-4 flex gap-4 z-20 bg-slate-900/50 backdrop-blur-sm">
+            <button id="btn-undo" class="bg-slate-800 disabled:opacity-30 disabled:cursor-not-allowed hover:bg-slate-700 w-14 h-14 rounded-2xl flex items-center justify-center text-2xl font-bold active:scale-95 transition-transform shadow-lg border border-slate-700">
+                -
+            </button>
+            
+            <button id="btn-next-part" class="hidden-display flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-lg font-bold rounded-2xl flex items-center justify-center active:scale-95 transition-transform shadow-lg">
+                Келесі бөлім
+            </button>
+            <div id="empty-space" class="flex-1"></div>
+        </div>
+    </div>
+
+    <script>
+        const NAMAZ_DATA = {
+            fajr: { name: 'Таң намазы', parts: [{ name: 'Сүннет', rakats: 2 }, { name: 'Парыз', rakats: 2 }] },
+            dhuhr: { name: 'Бесін намазы', parts: [{ name: 'Сүннет', rakats: 4 }, { name: 'Парыз', rakats: 4 }, { name: 'Сүннет', rakats: 2 }] },
+            asr: { name: 'Екінті намазы', parts: [{ name: 'Парыз', rakats: 4 }] },
+            maghrib: { name: 'Ақшам намазы', parts: [{ name: 'Парыз', rakats: 3 }, { name: 'Сүннет', rakats: 2 }] },
+            isha: { name: 'Құптан намазы', parts: [{ name: 'Парыз', rakats: 4 }, { name: 'Сүннет', rakats: 2 }, { name: 'Үтір', rakats: 3 }] }
+        };
+
+        let state = {
+            activePrayerKey: null,
+            currentPartIndex: 0,
+            currentRakat: 1,
+            sajdahCount: 0,
+            cameraActive: false,
+            cooldown: false,
+            darknessThreshold: 30 // Порог темноты по умолчанию (Средняя)
+        };
+
+        let stream = null;
+        let animationFrameId = null;
+
+        const els = {
+            selectionScreen: document.getElementById('selection-screen'),
+            trackerScreen: document.getElementById('tracker-screen'),
+            prayerList: document.getElementById('prayer-list'),
+            video: document.getElementById('videoElement'),
+            canvas: document.getElementById('canvasElement'),
+            btnReset: document.getElementById('btn-reset'),
+            currentPrayerName: document.getElementById('current-prayer-name'),
+            currentPartInfo: document.getElementById('current-part-info'),
+            cameraDot: document.getElementById('camera-indicator-dot'),
+            cameraText: document.getElementById('camera-indicator-text'),
+            motionIndicator: document.getElementById('motion-indicator'),
+            tapArea: document.getElementById('tap-area'),
+            rakatDisplay: document.getElementById('rakat-display'),
+            statusLastRakat: document.getElementById('status-last-rakat'),
+            statusNormal: document.getElementById('status-normal'),
+            progressDots: document.getElementById('progress-dots'),
+            btnUndo: document.getElementById('btn-undo'),
+            btnNextPart: document.getElementById('btn-next-part'),
+            emptySpace: document.getElementById('empty-space')
+        };
+
+        function init() {
+            renderPrayerList();
+            setupEventListeners();
+        }
+
+        function setupEventListeners() {
+            els.btnReset.addEventListener('click', (e) => { e.stopPropagation(); resetApp(); });
+            els.tapArea.addEventListener('click', handleTap);
+            els.btnUndo.addEventListener('click', (e) => { e.stopPropagation(); undoRakat(); });
+            els.btnNextPart.addEventListener('click', (e) => { e.stopPropagation(); nextPart(); });
+            
+            els.video.addEventListener('play', () => {
+                if(animationFrameId) cancelAnimationFrame(animationFrameId);
+                animationFrameId = requestAnimationFrame(detectDarkness);
+            });
+        }
+
+        // Изменение чувствительности
+        window.setSensitivity = function(value, btnElement) {
+            state.darknessThreshold = value;
+            // Обновляем стили кнопок
+            document.querySelectorAll('.sens-btn').forEach(btn => {
+                btn.classList.remove('bg-emerald-600', 'text-white');
+                btn.classList.add('bg-slate-700', 'text-slate-300');
+            });
+            btnElement.classList.remove('bg-slate-700', 'text-slate-300');
+            btnElement.classList.add('bg-emerald-600', 'text-white');
+        };
+
+        function renderPrayerList() {
+            els.prayerList.innerHTML = '';
+            for (const [key, data] of Object.entries(NAMAZ_DATA)) {
+                const totalRakats = data.parts.reduce((sum, part) => sum + part.rakats, 0);
+                const btn = document.createElement('button');
+                btn.className = 'w-full bg-slate-800 hover:bg-slate-700 text-left px-6 py-4 rounded-2xl flex justify-between items-center transition-colors active:scale-95 shadow-lg border border-slate-700 text-white';
+                btn.innerHTML = `
+                    <span class="text-xl font-medium">${data.name}</span>
+                    <span class="text-sm text-slate-400 bg-slate-900 px-3 py-1 rounded-full">${totalRakats} рак.</span>
+                `;
+                btn.onclick = () => selectPrayer(key);
+                els.prayerList.appendChild(btn);
+            }
+        }
+
+        function selectPrayer(key) {
+            state.activePrayerKey = key;
+            state.currentPartIndex = 0;
+            state.currentRakat = 1;
+            state.sajdahCount = 0;
+            
+            els.selectionScreen.classList.add('hidden-display');
+            els.trackerScreen.classList.remove('hidden-display');
+            
+            updateUI();
+            startCamera();
+        }
+
+        function resetApp() {
+            stopCamera();
+            state.activePrayerKey = null;
+            els.trackerScreen.classList.add('hidden-display');
+            els.selectionScreen.classList.remove('hidden-display');
+            els.trackerScreen.classList.remove('bg-last-rakat');
+        }
+
+        async function startCamera() {
+            try {
+                els.cameraText.textContent = 'Қосылуда...';
+                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+                els.video.srcObject = stream;
+                
+                els.video.onloadedmetadata = () => {
+                    els.video.play();
+                    state.cameraActive = true;
+                    updateCameraIndicator();
+                };
+            } catch (err) {
+                console.error("Ошибка камеры:", err);
+                alert("Камераны қосу мүмкін болмады. Экранды қолмен түрту арқылы қолдана аласыз.");
+                state.cameraActive = false;
+                updateCameraIndicator();
+            }
+        }
+
+        function stopCamera() {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+            }
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+            }
+            state.cameraActive = false;
+            updateCameraIndicator();
+        }
+
+        // ОПРЕДЕЛЕНИЕ ТЕМНОТЫ (САЖДЫ)
+        function detectDarkness() {
+            if (!state.cameraActive || !state.activePrayerKey) return;
+
+            if (state.cooldown) {
+                 animationFrameId = requestAnimationFrame(detectDarkness);
+                 return;
+            }
+
+            const ctx = els.canvas.getContext('2d', { willReadFrequently: true });
+            const width = 10; 
+            const height = 10; 
+
+            if (els.video.videoWidth === 0) {
+                animationFrameId = requestAnimationFrame(detectDarkness);
+                return;
+            }
+
+            els.canvas.width = width;
+            els.canvas.height = height;
+            ctx.drawImage(els.video, 0, 0, width, height);
+            
+            const currentFrame = ctx.getImageData(0, 0, width, height);
+            let totalBrightness = 0;
+            const totalPixels = width * height;
+
+            for (let i = 0; i < currentFrame.data.length; i += 4) {
+                const r = currentFrame.data[i];
+                const g = currentFrame.data[i+1];
+                const b = currentFrame.data[i+2];
+                
+                // Перевод в оттенки серого (яркость)
+                const brightness = (r * 0.299 + g * 0.587 + b * 0.114);
+                totalBrightness += brightness;
+            }
+
+            const averageBrightness = totalBrightness / totalPixels;
+
+            // Если средняя яркость падает ниже порога (камера перекрыта телом)
+            if (averageBrightness < state.darknessThreshold) {
+                handleSajdah();
+                showMotionIndicator();
+                
+                state.cooldown = true;
+                // Блокируем повторное срабатывание на 4 секунды
+                setTimeout(() => {
+                    state.cooldown = false;
+                }, 4000); 
+            }
+           
+            animationFrameId = requestAnimationFrame(detectDarkness);
+        }
+
+        function handleSajdah() {
+            const prayer = NAMAZ_DATA[state.activePrayerKey];
+            const currentPart = prayer.parts[state.currentPartIndex];
+            
+            state.sajdahCount++;
+            
+            if (state.sajdahCount % 2 === 0) {
+                if (state.currentRakat < currentPart.rakats) {
+                    state.currentRakat++;
+                    updateUI();
+                }
+            }
+            if (navigator.vibrate) navigator.vibrate(100);
+        }
+
+        function handleTap() {
+            const prayer = NAMAZ_DATA[state.activePrayerKey];
+            if(!prayer) return;
+            const currentPart = prayer.parts[state.currentPartIndex];
+            
+            if (state.currentRakat < currentPart.rakats) {
+                state.currentRakat++;
+                state.sajdahCount = state.currentRakat * 2;
+                updateUI();
+                if (navigator.vibrate) navigator.vibrate(50);
+            }
+        }
+
+        function undoRakat() {
+            if (state.currentRakat > 1) {
+                state.currentRakat--;
+                state.sajdahCount = (state.currentRakat - 1) * 2;
+                updateUI();
+            } else if (state.sajdahCount > 0) {
+                 state.sajdahCount--;
+                 updateUI();
+            }
+        }
+
+        function nextPart() {
+            const prayer = NAMAZ_DATA[state.activePrayerKey];
+            if (state.currentPartIndex < prayer.parts.length - 1) {
+                state.currentPartIndex++;
+                state.currentRakat = 1;
+                state.sajdahCount = 0;
+                updateUI();
+            } else {
+                resetApp();
+            }
+        }
+
+        function updateUI() {
+            if (!state.activePrayerKey) return;
+
+            const prayer = NAMAZ_DATA[state.activePrayerKey];
+            const currentPart = prayer.parts[state.currentPartIndex];
+            const isLastRakat = state.currentRakat === currentPart.rakats;
+            const isPrayerComplete = state.currentPartIndex === prayer.parts.length - 1 && isLastRakat;
+
+            els.currentPrayerName.textContent = prayer.name;
+            els.currentPartInfo.textContent = `${currentPart.name} • ${currentPart.rakats} ракағат`;
+            els.rakatDisplay.textContent = state.currentRakat;
+
+            if (isLastRakat) {
+                els.trackerScreen.classList.add('bg-last-rakat');
+                els.statusLastRakat.classList.remove('hidden-display');
+                els.statusNormal.classList.add('hidden-display');
+                
+                els.btnNextPart.classList.remove('hidden-display');
+                els.emptySpace.classList.add('hidden-display');
+                
+                els.btnNextPart.textContent = isPrayerComplete ? "Намазды аяқтау" : "Келесі бөлім";
+                els.tapArea.style.cursor = 'default';
+            } else {
+                els.trackerScreen.classList.remove('bg-last-rakat');
+                els.statusLastRakat.classList.add('hidden-display');
+                els.statusNormal.classList.remove('hidden-display');
+                
+                els.btnNextPart.classList.add('hidden-display');
+                els.emptySpace.classList.remove('hidden-display');
+                els.tapArea.style.cursor = 'pointer';
+            }
+
+            els.btnUndo.disabled = (state.currentRakat === 1 && state.sajdahCount === 0);
+
+            els.progressDots.innerHTML = '';
+            prayer.parts.forEach((_, idx) => {
+                const dot = document.createElement('div');
+                dot.className = 'h-2 rounded-full transition-all';
+                if (idx < state.currentPartIndex) {
+                    dot.classList.add('w-8', 'bg-emerald-500');
+                } else if (idx === state.currentPartIndex) {
+                    dot.classList.add('w-12', 'bg-white');
+                } else {
+                    dot.classList.add('w-6', 'bg-slate-700');
+                }
+                els.progressDots.appendChild(dot);
+            });
+        }
+
+        function updateCameraIndicator() {
+            if (state.cameraActive) {
+                els.cameraDot.className = 'w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse';
+                els.cameraText.textContent = 'Авто-санағыш қосулы';
+            } else {
+                els.cameraDot.className = 'w-2.5 h-2.5 rounded-full bg-gray-500';
+                els.cameraText.textContent = 'Камера белсенді емес';
+            }
+        }
+
+        function showMotionIndicator() {
+            els.motionIndicator.textContent = `Сәжде саналды! (${(state.sajdahCount % 2) === 0 ? 2 : 1}/2)`;
+            els.motionIndicator.classList.remove('hidden-display');
+            setTimeout(() => {
+                els.motionIndicator.classList.add('hidden-display');
+            }, 2500);
+        }
+
+        init();
+    </script>
+</body>
+</html>
